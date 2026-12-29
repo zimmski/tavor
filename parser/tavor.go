@@ -55,11 +55,10 @@ type tavorParser struct {
 
 	err string
 
-	earlyUse       map[string][]tokenUsage
-	lookup         map[string]tokenUsage
-	lookupUsage    map[token.Token]struct{}
-	used           map[string][]tokenUsage
-	variableUsages []token.Token
+	earlyUse    map[string][]tokenUsage
+	lookup      map[string]tokenUsage
+	lookupUsage map[token.Token]struct{}
+	used        map[string][]tokenUsage
 
 	called map[string][]call
 
@@ -163,8 +162,6 @@ func (p *tavorParser) getToken(definitionName string, name string, variableScope
 	if tok := variableScope.Get(name); tok != nil {
 		if v, ok := tok.(token.VariableToken); ok {
 			tok = variables.NewVariableValue(v)
-
-			p.variableUsages = append(p.variableUsages, v)
 
 			log.Debugf("use variable value (%p)%#v", tok, tok)
 		} else {
@@ -658,8 +655,6 @@ OUT:
 
 			tokens[len(tokens)-1] = variable
 			variableScope.Set(variableName, variable)
-
-			p.variableUsages = append(p.variableUsages, variable)
 
 			log.DecreaseIndentation()
 		case ',': // multi line token
@@ -1182,11 +1177,7 @@ func (p *tavorParser) selectTokenAttribute(definitionName string, tok token.Toke
 		case "Reference":
 			return c, variables.NewVariableReference(variables.NewVariable(tokenName, nil)), nil
 		case "Value":
-			v := variables.NewVariableValue(i)
-
-			p.variableUsages = append(p.variableUsages, i)
-
-			return c, v, nil
+			return c, variables.NewVariableValue(i), nil
 		}
 	}
 
@@ -1879,30 +1870,6 @@ func ParseTavor(src io.Reader) (token.Token, error) {
 		}
 	}
 
-	for _, variable := range p.variableUsages {
-		tok := variable.(token.ForwardToken).InternalGet()
-
-		if po, ok := tok.(*primitives.Pointer); ok {
-			log.Debugf("Found pointer in variable %p(%#v)", variable, variable)
-
-			for {
-				c := po.InternalGet()
-
-				po, ok = c.(*primitives.Pointer)
-				if !ok {
-					log.Debugf("Replaced pointer %p(%#v) with %p(%#v)", tok, tok, c, c)
-
-					err := variable.(token.ForwardToken).InternalReplace(tok, c)
-					if err != nil {
-						return nil, err
-					}
-
-					break
-				}
-			}
-		}
-	}
-
 	start := p.lookup["START"].token
 
 	// TODO this could be done much better especially we could add ALL resets here not just sequences
@@ -1923,6 +1890,8 @@ func ParseTavor(src io.Reader) (token.Token, error) {
 		start = lists.NewConcatenation(automaticResets...)
 	}
 
+	// Leave forward references inside variables for UnrollPointers so each
+	// occurrence gets its own copy of the referenced token.
 	start, err := token.UnrollPointers(start)
 	if err != nil {
 		return nil, err

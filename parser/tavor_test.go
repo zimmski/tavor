@@ -1689,3 +1689,28 @@ func TestParseTavorExpressionOperatorInclude(t *testing.T) {
 	Nil(t, err)
 	Equal(t, tok, primitives.NewScope(primitives.NewConstantInt(123)))
 }
+
+func TestForwardDeclaredVariablesPermuteIndependently(t *testing.T) {
+	tok, err := ParseTavor(strings.NewReader(`
+		START = Number<x> " + " Number<y> " = " ${x + y}
+		Number = 1 | 2
+	`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := strategy.NewAllPermutations(tok, test.NewRandTest(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]int)
+	for i := range ch {
+		got[tok.String()]++
+		ch <- i
+	}
+	Equal(t, map[string]int{
+		"1 + 1 = 2": 1,
+		"1 + 2 = 3": 1,
+		"2 + 1 = 3": 1,
+		"2 + 2 = 4": 1,
+	}, got)
+}
